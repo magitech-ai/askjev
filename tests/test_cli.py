@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from typesafe_sdk import (
     TypeSafeAuthenticationError,
     TypeSafeBadRequestError,
     TypeSafeError,
+    TypeSafeNotFoundError,
     TypeSafeRateLimitError,
 )
 
@@ -24,6 +26,10 @@ from tests.doubles import (
 )
 
 HEADERS = httpx2.Headers({})
+
+
+class _ExoticError(TypeSafeError):
+    """An SDK error subclass the exit-code mapping does not name."""
 
 
 def test_missing_key_exits_2(
@@ -250,8 +256,12 @@ def test_error_mapping_and_json_stderr(
         (TypeSafeRateLimitError(429, None, HEADERS), 4),
         (TypeSafeAPIConnectionError("unreachable"), 4),
         (TypeSafeBadRequestError(400, None, HEADERS), 2),
+        # A missing model or endpoint is a caller mistake, not an outage.
+        (TypeSafeNotFoundError(404, None, HEADERS), 2),
         # A bare TypeSafeError is local input validation, so it maps to usage (2).
         (TypeSafeError("boom"), 2),
+        # Unknown SDK error subclasses fall through to the generic error class.
+        (_ExoticError("surprise"), 1),
     ]
     for error, expected in cases:
         failing_client = StubClient(error)
@@ -299,6 +309,206 @@ def test_client_closed_after_run(
     main(["noul", "-q", "q", "-s", "s"], client_factory=lambda **_: client)
     capsys.readouterr()
     assert client.closed
+
+
+def test_score_requires_two_levels(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    code = main(
+        ["score", "-q", "q", "-s", "s", "-l", "calm"],
+        client_factory=lambda **_: StubClient(noul_response(0.5)),
+    )
+    error = json.loads(capsys.readouterr().err)
+    assert code == 2
+    assert "two" in error["error"]
+
+
+def test_score_gate_uses_top_level_probability(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    code = main(
+        [
+            "score",
+            "-q",
+            "q",
+            "-s",
+            "s",
+            "-l",
+            "calm",
+            "-l",
+            "angry",
+            "--gate",
+            "0.3:0.8",
+        ],
+        client_factory=lambda **_: StubClient(
+            score_response(1.0, {0: "calm", 1: "angry"}, {0: 0.2, 1: 0.8})
+        ),
+    )
+    capsys.readouterr()
+    assert code == 0  # top level probability 0.8 >= high 0.8
+
+    code = main(
+        [
+            "score",
+            "-q",
+            "q",
+            "-s",
+            "s",
+            "-l",
+            "calm",
+            "-l",
+            "angry",
+            "--gate",
+            "0.3:0.8",
+        ],
+        client_factory=lambda **_: StubClient(
+            score_response(0.9, {0: "calm", 1: "angry"}, {0: 0.5, 1: 0.5})
+        ),
+    )
+    capsys.readouterr()
+    assert code == 10  # 0.5 is unsure between 0.3 and 0.8
+
+
+def test_box_requires_image(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    code = main(
+        ["box", "-q", "q"],
+        client_factory=lambda **_: StubClient(noul_response(0.5)),
+    )
+    error = json.loads(capsys.readouterr().err)
+    assert code == 2
+    assert "--image" in error["error"]
+
+
+def test_empty_stdin_state_rejected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import io
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    code = main(
+        ["noul", "-q", "q", "-s", "-"],
+        client_factory=lambda **_: StubClient(noul_response(0.5)),
+        stdin=io.StringIO(""),
+    )
+    error = json.loads(capsys.readouterr().err)
+    assert code == 2
+    assert "stdin" in error["error"]
+
+
+def test_run_document_sources(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import io
+
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    request = {
+        "state": "s",
+        "questions": {"urgent": {"type": "noul", "instructions": "u?"}},
+    }
+
+    code = main(["run"], client_factory=lambda **_: StubClient(noul_response(0.5)))
+    capsys.readouterr()
+    assert code == 2
+
+    client = StubClient(noul_response(0.9))
+    code = main(
+        ["run", "-"],
+        client_factory=lambda **_: client,
+        stdin=io.StringIO(json.dumps(request)),
+    )
+    capsys.readouterr()
+    assert code == 0
+    assert client.calls[0].state == "s"
+
+    at_file = tmp_path / "req.json"
+    at_file.write_text(json.dumps(request), encoding="utf-8")
+    code = main(
+        ["run", f"@{at_file}"],
+        client_factory=lambda **_: StubClient(noul_response(0.9)),
+    )
+    capsys.readouterr()
+    assert code == 0
+
+    code = main(
+        ["run", "@/nonexistent/req.json"],
+        client_factory=lambda **_: StubClient(noul_response(0.9)),
+    )
+    capsys.readouterr()
+    assert code == 2  # OSError from the missing file maps to usage
+
+
+def test_gate_malformed_spec_is_usage_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    code = main(
+        ["noul", "-q", "q", "-s", "s", "--gate", "bogus"],
+        client_factory=lambda **_: StubClient(noul_response(0.5)),
+    )
+    capsys.readouterr()
+    assert code == 2
+
+
+def test_image_state_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    image = tmp_path / "photo.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+
+    # Text state plus images: text lands under "text", refs under image/image_2.
+    client = StubClient(noul_response(0.9))
+    code = main(
+        [
+            "noul",
+            "-q",
+            "q",
+            "-s",
+            "some text",
+            "--image",
+            str(image),
+            "--image",
+            str(image),
+        ],
+        client_factory=lambda **_: client,
+    )
+    capsys.readouterr()
+    assert code == 0
+    state = client.calls[0].state
+    assert state["text"] == "some text"
+    assert "image" in state and "image_2" in state
+
+    # JSON state plus images merges refs into the existing dict.
+    client = StubClient(noul_response(0.9))
+    code = main(
+        [
+            "noul",
+            "-q",
+            "q",
+            "--json-state",
+            "-s",
+            '{"message": "hi"}',
+            "--image",
+            str(image),
+        ],
+        client_factory=lambda **_: client,
+    )
+    capsys.readouterr()
+    assert code == 0
+    assert client.calls[0].state["message"] == "hi"
+    assert "image" in client.calls[0].state
+
+
+def test_question_for_unknown_command() -> None:
+    from askjev.cli import question_for
+
+    with pytest.raises(ValueError, match="unknown command"):
+        question_for("models", argparse.Namespace())
 
 
 def test_state_sources(

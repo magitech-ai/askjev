@@ -84,3 +84,19 @@ def test_resolve_api_key_missing(
     key, loaded = config.resolve_api_key()
     assert key is None
     assert loaded is None
+
+
+def test_env_file_var_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env_file = tmp_path / "explicit.env"
+    env_file.write_text("TYPESAFE_API_KEY=via-env-var\n", encoding="utf-8")
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ASKJEV_ENV_FILE", str(env_file))
+    key, loaded = config.resolve_api_key()
+    assert key == "via-env-var"
+    assert loaded == env_file
+
+    monkeypatch.setenv("ASKJEV_ENV_FILE", str(tmp_path / "absent.env"))
+    key, loaded = config.resolve_api_key()
+    assert key is None
+    assert loaded is None

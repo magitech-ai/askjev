@@ -24,6 +24,12 @@ def test_parse_gate_rejects_out_of_range() -> None:
         gate.parse_gate("0.5:1.5")
 
 
+def test_parse_gate_single_value_sets_both_and_fails_validation() -> None:
+    # A bare single number sets low = high, which can never satisfy low < high.
+    with pytest.raises(ValueError):
+        gate.parse_gate("0.7")
+
+
 def test_gate_exit_bands() -> None:
     assert gate.gate_exit(0.95, 0.5, 0.9) == 0
     assert gate.gate_exit(0.9, 0.5, 0.9) == 0  # high is inclusive

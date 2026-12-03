@@ -26,7 +26,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-addopts = "--cov=askjev --cov-report=term-missing --cov-fail-under=85"
+addopts = "--cov=askjev --cov-report=term-missing --cov-fail-under=100"
 
 [tool.ruff]
 line-length = 88
