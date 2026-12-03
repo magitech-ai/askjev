@@ -311,6 +311,26 @@ def test_client_closed_after_run(
     assert client.closed
 
 
+def test_client_without_close_still_runs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+
+    class NoCloseClient:
+        def __init__(self, **_: Any) -> None:
+            pass
+
+        def system_one(
+            self, state: Any, questions: Any, *, model: str | None = None, **kwargs: Any
+        ) -> Any:
+            return noul_response(0.9)
+
+    code = main(["noul", "-q", "q", "-s", "s"], client_factory=NoCloseClient)
+    out = capsys.readouterr()
+    assert code == 0
+    assert json.loads(out.out)["answers"][0]["noul"] == 0.9
+
+
 def test_score_requires_two_levels(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

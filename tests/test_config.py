@@ -25,6 +25,14 @@ def test_parse_env_file_allowlist(tmp_path: Path) -> None:
     assert sorted(rejected) == ["QUOTED", "TYPESAFE_BASE_URL"]
 
 
+def test_parse_env_file_empty_allowlisted_value_is_ignored(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("TYPESAFE_API_KEY=\nTYPESAFE_API_KEY=   \n", encoding="utf-8")
+    values, rejected = config.parse_env_file(env_file)
+    assert values == {}
+    assert rejected == []
+
+
 def test_parse_env_file_missing_file(tmp_path: Path) -> None:
     values, rejected = config.parse_env_file(tmp_path / "absent.env")
     assert values == {}
