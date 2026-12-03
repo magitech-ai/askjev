@@ -66,16 +66,16 @@ env-var only. There is no `--api-key` flag. The key is never printed.
 
 ```sh
 uv sync
-uv run pytest          # unit tests; no network needed; coverage floor is 100%
+uv run pytest          # unit tests; no network needed; 100% statement + branch coverage
 uv run ruff check .
 uv run mypy .
 ```
 
 Live calls need `TYPESAFE_API_KEY`; tests are offline by design. The coverage
-gate is pinned at 100% (the workspace-wide floor — see
-`agents-home/scripts/check_coverage_gate.py`): every line must run under test,
-and tests pinning behavior are verified by mutation (deliberately breaking the
-behavior must fail the suite).
+gate is pinned at 100% statements and 100% branches (`--cov-branch`; the
+workspace-wide floor — see `agents-home/scripts/check_coverage_gate.py`): every
+line and branch must run under test, and tests pinning behavior are verified by
+mutation (deliberately breaking the behavior must fail the suite).
 
 ## Releasing
 
