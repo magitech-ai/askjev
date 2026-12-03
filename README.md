@@ -22,8 +22,16 @@ codes, and image pre-flight — on the vendor's own SDK.
 
 ## Install
 
+Zero-install via `uvx` (fetches from PyPI and caches; pin with `askjev@0.1.0`):
+
 ```sh
-uv tool install askjev        # from a published wheel, once published
+uvx askjev noul -q "Is this urgent?" -s "Restore service today." --value
+```
+
+Or install persistently:
+
+```sh
+uv tool install askjev
 # or from a checkout:
 uv tool install --from . askjev
 ```
