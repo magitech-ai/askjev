@@ -69,6 +69,25 @@ gate is pinned at 100% (the workspace-wide floor — see
 and tests pinning behavior are verified by mutation (deliberately breaking the
 behavior must fail the suite).
 
+## Releasing
+
+Releases are tag-driven: push a tag `v1.2.3` and GitHub Actions runs the gates,
+builds the sdist/wheel with `uv build`, and publishes to PyPI via
+[trusted publishing](https://docs.pypi.org/trusted-publishers/) (OIDC — no API
+token is stored in the repository).
+
+One-time setup (repository owner, on PyPI):
+
+1. On `pypi.org` → *Manage project* (after the first manual upload) or
+   *Publishing* → **Add a new pending publisher** with:
+   - Owner `magitech-ai`, repository `askjev`, workflow `release.yml`,
+     environment `release`.
+2. On GitHub, create the `release` environment for this repository.
+3. Push the tag; the `publish` job attests provenance automatically.
+
+Until the pending publisher is configured, `uv tool install --from . askjev`
+installs from a checkout.
+
 ## License
 
 [MIT](LICENSE)
