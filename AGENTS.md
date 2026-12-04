@@ -16,6 +16,9 @@ the CLI.
 - Non-allowlisted keys in a `.env` file (e.g. `TYPESAFE_BASE_URL`) are ignored
   with a JSON warning on stderr. Endpoint overrides are accepted from the
   process environment only, so a planted `.env` cannot redirect traffic.
+- `.env` values are single-line. An `export` prefix, matching single or double
+  quotes, and an unquoted inline comment (`#` preceded by whitespace) are
+  accepted; no interpolation is performed.
 - The key is never printed, logged, or echoed.
 
 ## Exit codes
@@ -29,6 +32,10 @@ the CLI.
 | `4` | Connection, rate-limit, or transient server error (safe to retry with backoff) |
 | `10` | `--gate` only: probability between low and high — **unsure**, escalate |
 | `11` | `--gate` only: probability <= low — **confident no**, do not act |
+
+`--gate` applies only to `noul`, `choice`, `score`, and `box` (one answer per
+request). Passing it to `run`/`ask` or `models` exits 2 rather than silently
+ignoring it.
 
 The three-band gate pattern for shell scripts:
 
@@ -65,8 +72,8 @@ askjev choice -q "Which team owns this?" -s "Payment keeps failing." \
 askjev score -q "How frustrated is the customer?" -s "Three days broken!" \
   -l "Calm" -l "Concerned" -l "Very angry" --value
 
-# box: locate something in an image (Jev 1.14)
-askjev box -q "The dog" --image photo.png
+# box: locate something in an image (Jev 1.14); name the image in backticks
+askjev box -q "The dog in \`image\`" --image photo.png
 
 # multi-question batch: one request, N answers (much cheaper than N calls)
 askjev run request.json          # or: cat request.json | askjev run -
@@ -75,9 +82,18 @@ askjev run request.json          # or: cat request.json | askjev run -
 askjev models
 ```
 
-Images on text primitives: `--image PATH` (repeatable, PNG/JPEG). The first
-image is referenced as `image`, the second as `image_2`; text state is kept
-under `text`.
+Images: `--image PATH` (repeatable, PNG/JPEG) works on every primitive,
+including `box`. The first image is referenced as `image`, the second as
+`image_2`; text state is kept under `text`. All images and any text/JSON state
+are sent with the request. `askjev` sends the required
+`TypeSafe-Danger-Zone-Images: true` header automatically. With multiple images,
+name the one you mean in backticks in the question, e.g. "the dog in `image`".
+
+## Request tuning
+
+Every command accepts `--timeout SECONDS` (SDK default: 10) and `--retries N`
+(SDK default: 2 retries after the first attempt; `0` disables retries).
+Invalid values exit 2.
 
 ## Output schema
 
@@ -101,6 +117,7 @@ Default: one JSON object on stdout.
 `model` is the versioned ID that actually answered (record it when auditing
 decisions). `--value` prints only the primary value: the noul probability, the
 choice label, the score number, or `left,top,right,bottom` box fractions.
+The `question` key is reserved for the question's name; it is not an SDK field.
 `--pretty` indents the JSON. Errors are one JSON object on stderr:
 `{"ok": false, "error": "..."}` — stdout stays clean for piping.
 
