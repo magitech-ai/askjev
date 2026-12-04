@@ -75,7 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         metavar="SECONDS",
-        help="Per-request timeout in seconds (SDK default: 30).",
+        help="Per-request timeout in seconds (SDK default: 10).",
     )
     common.add_argument(
         "--retries",

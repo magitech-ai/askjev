@@ -91,7 +91,7 @@ name the one you mean in backticks in the question, e.g. "the dog in `image`".
 
 ## Request tuning
 
-Every command accepts `--timeout SECONDS` (SDK default: 30) and `--retries N`
+Every command accepts `--timeout SECONDS` (SDK default: 10) and `--retries N`
 (SDK default: 2 retries after the first attempt; `0` disables retries).
 Invalid values exit 2.
 

@@ -82,7 +82,7 @@ comments are accepted, and no interpolation is performed.
 
 ## Request tuning
 
-Every command accepts `--timeout SECONDS` (SDK default: 30) and
+Every command accepts `--timeout SECONDS` (SDK default: 10) and
 `--retries N` (SDK default: 2 retries after the first attempt; `0` disables
 retries). Invalid values exit 2 with a JSON error.
 
