@@ -12,6 +12,22 @@ community dependencies.
 > Unofficial tooling around an official SDK: this project is not affiliated
 > with or endorsed by TypeSafe AI.
 
+## What's new in 0.2.0
+
+- Image and Box requests now send the required `TypeSafe-Danger-Zone-Images: true`
+  header; without it the API rejects every image request with HTTP 400.
+- `box` now uses all `--image` files and any `-s`/`--json-state` text, instead
+  of silently dropping everything but the first image.
+- `--gate` on `run`/`models` is rejected with exit 2 instead of being ignored.
+- Local validation no longer depends on SDK exception classes; `--question`
+  must be non-empty, and the `question` key in output is reserved for the
+  question's name.
+- `--timeout SECONDS` and `--retries N` are available on every command.
+- `.env` values accept an optional `export` prefix, matched quotes, and inline
+  comments.
+
+See [CHANGELOG.md](CHANGELOG.md) for the full record.
+
 ## Why
 
 Existing `jev` CLIs are either unmaintained, single-maintainer, or missing
@@ -22,7 +38,7 @@ codes, and image pre-flight — on the vendor's own SDK.
 
 ## Install
 
-Zero-install via `uvx` (fetches from PyPI and caches; pin with `askjev@0.1.0`):
+Zero-install via `uvx` (fetches from PyPI and caches; pin with `askjev@0.2.0`):
 
 ```sh
 uvx askjev noul -q "Is this urgent?" -s "Restore service today." --value
@@ -61,6 +77,14 @@ Exit `0` act, `10` unsure (escalate), `11` confident no. Thresholds default to
 The key is read from `TYPESAFE_API_KEY` or the allowlisted key in a `.env`
 file. Only the key may come from a file; endpoint and model overrides are
 env-var only. There is no `--api-key` flag. The key is never printed.
+`.env` values are single-line; an `export` prefix, matched quotes, and inline
+comments are accepted, and no interpolation is performed.
+
+## Request tuning
+
+Every command accepts `--timeout SECONDS` (SDK default: 30) and
+`--retries N` (SDK default: 2 retries after the first attempt; `0` disables
+retries). Invalid values exit 2 with a JSON error.
 
 ## Development
 

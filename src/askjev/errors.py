@@ -8,7 +8,8 @@ primitive command when ``--gate`` is passed):
 - ``11`` — confident-no: probability at or below the low threshold.
 
 Error classes occupy ``1``–``4``; ``2`` means "the request was wrong" whether
-the CLI or the API rejected it.
+the CLI or the API rejected it. Local validation uses ``UsageError`` so it can
+never be confused with an SDK exception class, present or future.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from typesafe_sdk import (
     TypeSafeAPITimeoutError,
     TypeSafeAuthenticationError,
     TypeSafeBadRequestError,
+    TypeSafeError,
     TypeSafeInternalServerError,
     TypeSafeNotFoundError,
     TypeSafePermissionDeniedError,
@@ -37,8 +39,18 @@ EXIT_GATE_UNSURE = 10
 EXIT_GATE_NO = 11
 
 
-def exit_code_for(error: Exception) -> int:
-    """Map an SDK error to the CLI's exit-code taxonomy."""
+class UsageError(Exception):
+    """Invalid local input: bad arguments, unreadable files, malformed JSON."""
+
+
+def exit_code_for(error: TypeSafeError) -> int:
+    """Map an SDK error to the CLI's exit-code taxonomy.
+
+    A bare ``TypeSafeError`` is the SDK's own local-validation signal (for
+    example, an unreadable image), so it means usage (2). Subclasses are
+    matched by class; an unknown future subclass is an unexpected error (1)
+    rather than silently inheriting the bare base's meaning.
+    """
     if isinstance(error, (TypeSafeAuthenticationError, TypeSafePermissionDeniedError)):
         return EXIT_AUTH
     if isinstance(error, TypeSafeNotFoundError):
@@ -55,6 +67,8 @@ def exit_code_for(error: Exception) -> int:
     ):
         return EXIT_TRANSIENT
     if isinstance(error, (TypeSafeBadRequestError, TypeSafeUnprocessableEntityError)):
+        return EXIT_USAGE
+    if type(error) is TypeSafeError:
         return EXIT_USAGE
     return EXIT_ERROR
 

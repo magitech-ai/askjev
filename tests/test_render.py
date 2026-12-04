@@ -28,3 +28,12 @@ def test_print_helpers(capsys: pytest.CaptureFixture[str]) -> None:
     captured = capsys.readouterr()
     assert captured.out == "out\n"
     assert captured.err == "err\n"
+
+
+def test_question_key_is_reserved() -> None:
+    class ShadowAnswer:
+        def model_dump(self, mode: str) -> dict[str, str]:
+            return {"type": "noul", "question": "from-sdk"}
+
+    payload = render.answer_payload("answer", ShadowAnswer())
+    assert payload == {"type": "noul", "question": "answer"}

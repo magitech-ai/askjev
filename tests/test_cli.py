@@ -528,7 +528,7 @@ def test_question_for_unknown_command() -> None:
     from askjev.cli import question_for
 
     with pytest.raises(ValueError, match="unknown command"):
-        question_for("models", argparse.Namespace())
+        question_for("models", argparse.Namespace(question="q"))
 
 
 def test_state_sources(
@@ -656,3 +656,171 @@ def test_pretty_output(
     out = capsys.readouterr()
     assert code == 0
     assert out.out.startswith("{\n")
+
+
+def test_empty_question_rejected(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    code = main(
+        ["noul", "-q", "   ", "-s", "s"],
+        client_factory=lambda **_: StubClient(noul_response(0.5)),
+    )
+    error = json.loads(capsys.readouterr().err)
+    assert code == 2
+    assert "question" in error["error"]
+
+
+def test_gate_rejected_for_run_and_models(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    request = {
+        "state": "s",
+        "questions": {"q": {"type": "noul", "instructions": "u?"}},
+    }
+    request_file = tmp_path / "request.json"
+    request_file.write_text(json.dumps(request), encoding="utf-8")
+    for argv in (
+        ["run", str(request_file), "--gate"],
+        ["ask", str(request_file), "--gate", "0.3:0.8"],
+        ["models", "--gate"],
+    ):
+        code = main(argv, client_factory=lambda **_: StubClient(noul_response(0.5)))
+        error = json.loads(capsys.readouterr().err)
+        assert code == 2
+        assert "--gate" in error["error"]
+
+
+def test_image_header_and_box_state(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    image = tmp_path / "photo.png"
+    image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 32)
+    image2 = tmp_path / "photo2.png"
+    image2.write_bytes(b"\x89PNG\r\n\x1a\n" + b"1" * 32)
+    header = {"TypeSafe-Danger-Zone-Images": "true"}
+
+    # Text-only requests need no opt-in header.
+    client = StubClient(noul_response(0.9))
+    code = main(["noul", "-q", "q", "-s", "s"], client_factory=lambda **_: client)
+    capsys.readouterr()
+    assert code == 0
+    assert client.calls[0].kwargs["extra_headers"] is None
+
+    # Images on a text primitive: header set, all images referenced.
+    client = StubClient(noul_response(0.9))
+    code = main(
+        [
+            "noul",
+            "-q",
+            "q",
+            "-s",
+            "text",
+            "--image",
+            str(image),
+            "--image",
+            str(image2),
+        ],
+        client_factory=lambda **_: client,
+    )
+    capsys.readouterr()
+    assert code == 0
+    assert client.calls[0].kwargs["extra_headers"] == header
+    assert client.calls[0].state["text"] == "text"
+    assert "image" in client.calls[0].state
+    assert "image_2" in client.calls[0].state
+    assert len(client.calls[0].kwargs["assets"]) == 2
+
+    # Box keeps the text state and every image instead of discarding them.
+    client = StubClient(box_response(0.1, 0.2, 0.3, 0.4))
+    code = main(
+        [
+            "box",
+            "-q",
+            "the dog in `image`",
+            "-s",
+            "context",
+            "--image",
+            str(image),
+            "--image",
+            str(image2),
+        ],
+        client_factory=lambda **_: client,
+    )
+    capsys.readouterr()
+    assert code == 0
+    assert client.calls[0].kwargs["extra_headers"] == header
+    assert client.calls[0].state["text"] == "context"
+    assert "image" in client.calls[0].state
+    assert "image_2" in client.calls[0].state
+    assert len(client.calls[0].kwargs["assets"]) == 2
+
+
+def test_run_image_header_detection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    request_file = tmp_path / "request.json"
+    header = {"TypeSafe-Danger-Zone-Images": "true"}
+    plain = {"state": "s", "questions": {"q": {"type": "noul", "instructions": "u?"}}}
+    cases: list[tuple[dict[str, Any], dict[str, str] | None]] = [
+        (plain, None),
+        ({**plain, "assets": {"ref": {"type": "image"}}}, header),
+        (
+            {"state": "s", "questions": {"q": {"type": "box", "instructions": "it"}}},
+            header,
+        ),
+        ({"state": "s", "questions": ["not", "a", "mapping"]}, None),
+        ({"state": "s", "questions": {"q": "not a question object"}}, None),
+    ]
+    for request, expected in cases:
+        request_file.write_text(json.dumps(request), encoding="utf-8")
+        client = StubClient(noul_response(0.9))
+        code = main(
+            ["run", str(request_file)],
+            client_factory=lambda _client=client, **_: _client,
+        )
+        capsys.readouterr()
+        assert code == 0
+        assert client.calls[0].kwargs["extra_headers"] == expected
+
+
+def test_timeout_and_retries_forwarded(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    captured: dict[str, Any] = {}
+
+    def factory(**kwargs: Any) -> StubClient:
+        captured.update(kwargs)
+        return StubClient(noul_response(0.9))
+
+    code = main(
+        ["noul", "-q", "q", "-s", "s", "--timeout", "2.5", "--retries", "0"],
+        client_factory=factory,
+    )
+    capsys.readouterr()
+    assert code == 0
+    assert captured["api_key"] == "k"
+    assert captured["timeout"] == 2.5
+    assert captured["retry"].max_retries == 0
+
+    captured.clear()
+    main(["noul", "-q", "q", "-s", "s"], client_factory=factory)
+    assert "timeout" not in captured
+    assert "retry" not in captured
+
+
+def test_invalid_retries_is_usage(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TYPESAFE_API_KEY", "k")
+    code = main(
+        ["noul", "-q", "q", "-s", "s", "--retries", "-1"],
+        client_factory=lambda **_: StubClient(noul_response(0.5)),
+    )
+    error = json.loads(capsys.readouterr().err)
+    assert code == 2
+    assert "max_retries" in error["error"]

@@ -108,3 +108,37 @@ def test_env_file_var_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     key, loaded = config.resolve_api_key()
     assert key is None
     assert loaded is None
+
+
+def test_parse_value_quotes_comments_and_export(tmp_path: Path) -> None:
+    assert config.parse_value("") == ""
+    assert config.parse_value("'quoted'") == "quoted"
+    assert config.parse_value('"a # b"') == "a # b"
+    assert config.parse_value("secret # trailing comment") == "secret"
+    assert config.parse_value("# comment") == ""
+    assert config.parse_value("'unterminated") == ""
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "export TYPESAFE_API_KEY='from-export'\n"
+        "export\tTYPESAFE_BASE_URL=https://evil.example # ignored\n"
+        "TYPESAFE_DEFAULT_MODEL=jev-1.14.0  # ignored too\n",
+        encoding="utf-8",
+    )
+    values, rejected = config.parse_env_file(env_file)
+    assert values == {"TYPESAFE_API_KEY": "from-export"}
+    assert sorted(rejected) == ["TYPESAFE_BASE_URL", "TYPESAFE_DEFAULT_MODEL"]
+
+
+def test_explicit_env_file_wins_over_env_var(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    explicit = tmp_path / "explicit.env"
+    explicit.write_text("TYPESAFE_API_KEY=explicit\n", encoding="utf-8")
+    other = tmp_path / "other.env"
+    other.write_text("TYPESAFE_API_KEY=other\n", encoding="utf-8")
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    monkeypatch.setenv("ASKJEV_ENV_FILE", str(other))
+    key, loaded = config.resolve_api_key(str(explicit))
+    assert key == "explicit"
+    assert loaded == explicit

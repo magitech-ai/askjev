@@ -8,6 +8,9 @@ from typing import Any
 
 from askjev.errors import json_line
 
+#: The CLI reserves this key in each answer for the question's name.
+QUESTION_KEY = "question"
+
 
 def render_json(payload: dict[str, Any], pretty: bool) -> str:
     """Serialize a success payload, compact by default."""
@@ -17,10 +20,13 @@ def render_json(payload: dict[str, Any], pretty: bool) -> str:
 
 
 def answer_payload(name: str, answer: Any) -> dict[str, Any]:
-    """Serialize one answer object, keeping the question's name."""
+    """Serialize one answer object, keeping the question's name.
+
+    ``question`` is reserved for the CLI's question name even if a future SDK
+    answer object happens to expose a field of the same name.
+    """
     data: dict[str, Any] = answer.model_dump(mode="json")
-    data["question"] = name
-    return data
+    return {**data, QUESTION_KEY: name}
 
 
 def primary_value(command: str, answer: Any) -> str:

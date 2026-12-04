@@ -11,6 +11,9 @@ Rules (D-033):
   requests to a different endpoint.
 - The file is looked up at ``$ASKJEV_ENV_FILE`` if set, else ``.env`` in the
   working directory, else the nearest ``.env`` in parent directories.
+- Values are single-line. An optional ``export`` prefix is accepted, matching
+  single or double quotes are stripped, and an unquoted inline comment (a
+  ``#`` preceded by whitespace) is ignored. No interpolation is performed.
 """
 
 from __future__ import annotations
@@ -29,6 +32,22 @@ DEFAULT_ENV_FILE = ".env"
 ALLOWED_ENV_FILE_KEYS = frozenset({API_KEY_VAR})
 
 
+def parse_value(text: str) -> str:
+    """Resolve one raw ``.env`` value: quotes, inline comments, emptiness."""
+    value = text.strip()
+    if not value:
+        return ""
+    if value[0] in "'\"":
+        quote = value[0]
+        end = value.find(quote, 1)
+        # An unterminated quote is not a usable value; ignore the line.
+        return value[1:end] if end != -1 else ""
+    for index, char in enumerate(value):
+        if char == "#" and (index == 0 or value[index - 1].isspace()):
+            return value[:index].rstrip()
+    return value
+
+
 def parse_env_file(path: Path) -> tuple[dict[str, str], list[str]]:
     """Parse a ``.env`` file into allowlisted values and rejected key names.
 
@@ -45,9 +64,11 @@ def parse_env_file(path: Path) -> tuple[dict[str, str], list[str]]:
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
-        key, _, value = line.partition("=")
+        if line.startswith("export ") or line.startswith("export\t"):
+            line = line[len("export") :].strip()
+        key, _, raw_value = line.partition("=")
         key = key.strip()
-        value = value.strip().strip("'\"")
+        value = parse_value(raw_value)
         if key in ALLOWED_ENV_FILE_KEYS:
             if value:
                 values[key] = value
